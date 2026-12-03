@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: osho-hrms-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: osho_admin
+      POSTGRES_PASSWORD: osho_dev_password
+      POSTGRES_DB: osho_hrms
+    ports:
+      - "5433:5432"
+    volumes:
+      - osho_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U osho_admin -d osho_hrms"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  osho_postgres_data:

@@ -1,0 +1,241 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AdminRole {
+  ADMIN
+  HR
+}
+
+enum EmployeeStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  HALF_DAY
+}
+
+enum LeaveStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum PayrollStatus {
+  DRAFT
+  FINALIZED
+  PAID
+}
+
+model Admin {
+  id             String         @id @default(cuid())
+  name           String
+  email          String         @unique
+  passwordHash   String
+  role           AdminRole      @default(HR)
+  isActive       Boolean        @default(true)
+  reviewedLeaves LeaveRequest[]
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+}
+
+model Department {
+  id          String     @id @default(cuid())
+  name        String     @unique
+  code        String?    @unique
+  description String?
+  isActive    Boolean    @default(true)
+  employees   Employee[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+}
+
+model Shift {
+  id        String     @id @default(cuid())
+  name      String     @unique
+  startTime String     @db.VarChar(5)
+  endTime   String     @db.VarChar(5)
+  isActive  Boolean    @default(true)
+  employees Employee[]
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+}
+
+model Employee {
+  id            String         @id @default(cuid())
+  employeeCode  String         @unique
+  firstName     String
+  lastName      String
+  email         String?        @unique
+  phone         String?
+  designation   String
+  dateOfJoining DateTime       @db.Date
+  dateOfLeaving DateTime?      @db.Date
+  status        EmployeeStatus @default(ACTIVE)
+
+  departmentId String
+  shiftId      String?
+
+  department    Department     @relation(fields: [departmentId], references: [id])
+  shift         Shift?         @relation(fields: [shiftId], references: [id])
+  attendance    Attendance[]
+  leaveRequests LeaveRequest[]
+  salary        SalaryStructure?
+  payrolls      Payroll[]
+  bedAllocations BedAllocation[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([departmentId])
+  @@index([shiftId])
+  @@index([status])
+}
+
+model Attendance {
+  id         String           @id @default(cuid())
+  employeeId String
+  date       DateTime         @db.Date
+  checkIn    DateTime?
+  checkOut   DateTime?
+  status     AttendanceStatus @default(PRESENT)
+  remarks    String?
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([employeeId, date])
+  @@index([date])
+  @@index([status])
+}
+
+model LeaveRequest {
+  id         String      @id @default(cuid())
+  employeeId String
+  startDate  DateTime    @db.Date
+  endDate    DateTime    @db.Date
+  reason     String
+  status     LeaveStatus @default(PENDING)
+
+  reviewedById String?
+  reviewedAt   DateTime?
+  reviewNote   String?
+
+  employee   Employee @relation(fields: [employeeId], references: [id])
+  reviewedBy Admin?   @relation(fields: [reviewedById], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([employeeId])
+  @@index([status])
+  @@index([startDate, endDate])
+}
+
+model SalaryStructure {
+  id            String   @id @default(cuid())
+  employeeId    String   @unique
+  monthlySalary Decimal  @db.Decimal(12, 2)
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Payroll {
+  id             String        @id @default(cuid())
+  employeeId     String
+  month          String        @db.VarChar(7)
+  daysInMonth    Int
+  presentDays    Int           @default(0)
+  halfDays       Int           @default(0)
+  absentDays     Int           @default(0)
+  payableDays    Decimal       @db.Decimal(5, 1)
+  grossSalary    Decimal       @db.Decimal(12, 2)
+  absenceDeduction Decimal     @db.Decimal(12, 2) @default(0)
+  bonus          Decimal       @db.Decimal(12, 2) @default(0)
+  otherDeduction Decimal       @db.Decimal(12, 2) @default(0)
+  netSalary      Decimal       @db.Decimal(12, 2)
+  status         PayrollStatus @default(DRAFT)
+  remarks        String?
+  finalizedAt    DateTime?
+  paidAt         DateTime?
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([employeeId, month])
+  @@index([month])
+  @@index([status])
+}
+
+model Room {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  building    String?
+  floor       String?
+  isActive    Boolean  @default(true)
+  beds        Bed[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model Bed {
+  id       String  @id @default(cuid())
+  roomId   String
+  label    String
+  isActive Boolean @default(true)
+
+  room        Room            @relation(fields: [roomId], references: [id])
+  allocations BedAllocation[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([roomId, label])
+}
+
+model BedAllocation {
+  id         String    @id @default(cuid())
+  bedId      String
+  employeeId String
+  startDate  DateTime  @db.Date
+  endDate    DateTime? @db.Date
+  notes      String?
+
+  bed      Bed      @relation(fields: [bedId], references: [id])
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([bedId])
+  @@index([employeeId])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  adminId   String?
+  adminName String
+  action    String
+  entity    String
+  entityId  String?
+  summary   String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([entity])
+}
