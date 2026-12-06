@@ -8,6 +8,7 @@ type PayrollRow = {
   presentDays: number;
   halfDays: number;
   absentDays: number;
+  holidaysTaken: number;
   payableDays: number;
   grossSalary: number;
   absenceDeduction: number;
@@ -158,8 +159,9 @@ export default function PayrollPage() {
         <header>
           <h1 className="text-2xl font-bold text-slate-900">Payroll</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Salary = monthly salary minus absent days (half-day counts 0.5). Unmarked days and
-            approved leave are paid. Rules are provisional until confirmed.
+            Each employee gets 4 free holidays a month (absent days, half days = 0.5, and
+            approved leave). From the 5th holiday onwards, one day&apos;s pay (salary ÷ days in
+            the month) is deducted per holiday. Salaries are saved per employee below.
           </p>
         </header>
 
@@ -219,6 +221,7 @@ export default function PayrollPage() {
                   <tr>
                     <th className="px-4 py-3">Employee</th>
                     <th className="px-4 py-3">P / H / A</th>
+                    <th className="px-4 py-3">Holidays (4 free)</th>
                     <th className="px-4 py-3">Payable days</th>
                     <th className="px-4 py-3">Gross</th>
                     <th className="px-4 py-3">Absence ded.</th>
@@ -245,6 +248,14 @@ export default function PayrollPage() {
                         </td>
                         <td className="px-4 py-3 text-slate-600">
                           {row.presentDays} / {row.halfDays} / {row.absentDays}
+                        </td>
+                        <td className="px-4 py-3 text-slate-600">
+                          {row.holidaysTaken}
+                          {row.holidaysTaken > 4 && (
+                            <span className="ml-1 text-xs font-medium text-red-600">
+                              (+{row.holidaysTaken - 4} paid cut)
+                            </span>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-slate-600">{row.payableDays}</td>
                         <td className="px-4 py-3 text-slate-600">{money(row.grossSalary)}</td>

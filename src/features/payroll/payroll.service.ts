@@ -15,6 +15,7 @@ function serialize<T extends Record<string, unknown>>(row: T) {
   return {
     ...row,
     payableDays: Number(row.payableDays),
+    holidaysTaken: Number(row.holidaysTaken),
     grossSalary: Number(row.grossSalary),
     absenceDeduction: Number(row.absenceDeduction),
     bonus: Number(row.bonus),
@@ -79,22 +80,37 @@ export async function generatePayroll(month: string) {
     },
   });
 
-  const [attendanceGroups, existing] = await Promise.all([
-    prisma.attendance.groupBy({
-      by: ["employeeId", "status"],
+  const [attendanceRows, leaves, existing] = await Promise.all([
+    prisma.attendance.findMany({
       where: { date: { gte: start, lt: end } },
-      _count: { _all: true },
+      select: { employeeId: true, date: true, status: true },
+    }),
+    prisma.leaveRequest.findMany({
+      where: { status: "APPROVED", startDate: { lt: end }, endDate: { gte: start } },
+      select: { employeeId: true, startDate: true, endDate: true },
     }),
     prisma.payroll.findMany({ where: { month } }),
   ]);
 
-  const counts = new Map<string, { absent: number; half: number; present: number }>();
-  for (const g of attendanceGroups) {
-    const c = counts.get(g.employeeId) ?? { absent: 0, half: 0, present: 0 };
-    if (g.status === "ABSENT") c.absent = g._count._all;
-    if (g.status === "HALF_DAY") c.half = g._count._all;
-    if (g.status === "PRESENT") c.present = g._count._all;
-    counts.set(g.employeeId, c);
+  const attendanceByEmployee = new Map<
+    string,
+    Map<string, "PRESENT" | "ABSENT" | "HALF_DAY">
+  >();
+  for (const row of attendanceRows) {
+    const days = attendanceByEmployee.get(row.employeeId) ?? new Map();
+    days.set(row.date.toISOString().slice(0, 10), row.status);
+    attendanceByEmployee.set(row.employeeId, days);
+  }
+
+  const leaveDaysByEmployee = new Map<string, Set<string>>();
+  for (const leave of leaves) {
+    const days = leaveDaysByEmployee.get(leave.employeeId) ?? new Set<string>();
+    const from = leave.startDate > start ? leave.startDate : start;
+    const to = leave.endDate < lastDay ? leave.endDate : lastDay;
+    for (let t = from.getTime(); t <= to.getTime(); t += 86400000) {
+      days.add(new Date(t).toISOString().slice(0, 10));
+    }
+    leaveDaysByEmployee.set(leave.employeeId, days);
   }
 
   const existingByEmployee = new Map(existing.map((p) => [p.employeeId, p]));
@@ -118,7 +134,33 @@ export async function generatePayroll(month: string) {
       Math.round((to.getTime() - from.getTime()) / 86400000) + 1
     );
 
-    const c = counts.get(emp.id) ?? { absent: 0, half: 0, present: 0 };
+    const marked = attendanceByEmployee.get(emp.id) ?? new Map();
+    const leaveDays = leaveDaysByEmployee.get(emp.id) ?? new Set<string>();
+    const fromKey = from.toISOString().slice(0, 10);
+    const toKey = to.toISOString().slice(0, 10);
+
+    let present = 0;
+    let half = 0;
+    let absent = 0;
+    for (const status of marked.values()) {
+      if (status === "PRESENT") present++;
+      else if (status === "HALF_DAY") half++;
+      else absent++;
+    }
+
+    // Holidays taken: absent = 1, half day = 0.5, and approved-leave days
+    // that attendance does not already cover = 1. Only days while employed.
+    let holidaysTaken = 0;
+    for (const [day, status] of marked) {
+      if (day < fromKey || day > toKey) continue;
+      if (status === "ABSENT") holidaysTaken += 1;
+      else if (status === "HALF_DAY") holidaysTaken += 0.5;
+    }
+    for (const day of leaveDays) {
+      if (day < fromKey || day > toKey) continue;
+      if (!marked.has(day)) holidaysTaken += 1;
+    }
+
     const bonus = prev ? Number(prev.bonus) : 0;
     const otherDeduction = prev ? Number(prev.otherDeduction) : 0;
 
@@ -126,17 +168,17 @@ export async function generatePayroll(month: string) {
       monthlySalary: Number(emp.salary!.monthlySalary),
       daysInMonth,
       eligibleDays,
-      absentDays: c.absent,
-      halfDays: c.half,
+      holidaysTaken,
       bonus,
       otherDeduction,
     });
 
     const data = {
       daysInMonth,
-      presentDays: c.present,
-      halfDays: c.half,
-      absentDays: c.absent,
+      presentDays: present,
+      halfDays: half,
+      absentDays: absent,
+      holidaysTaken,
       payableDays: calc.payableDays,
       grossSalary: calc.grossSalary,
       absenceDeduction: calc.absenceDeduction,

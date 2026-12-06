@@ -161,6 +161,7 @@ model Payroll {
   presentDays    Int           @default(0)
   halfDays       Int           @default(0)
   absentDays     Int           @default(0)
+  holidaysTaken  Decimal       @default(0) @db.Decimal(5, 1)
   payableDays    Decimal       @db.Decimal(5, 1)
   grossSalary    Decimal       @db.Decimal(12, 2)
   absenceDeduction Decimal     @db.Decimal(12, 2) @default(0)

@@ -128,10 +128,11 @@ export async function buildReport(type: ReportType, month: string): Promise<Repo
       });
       return {
         title: `Payroll Summary — ${month}`,
-        columns: ["Code", "Employee", "Payable Days", "Gross", "Absence Deduction", "Bonus", "Other Deduction", "Net", "Status"],
+        columns: ["Code", "Employee", "Holidays Taken", "Payable Days", "Gross", "Absence Deduction", "Bonus", "Other Deduction", "Net", "Status"],
         rows: payrolls.map((p) => [
           p.employee.employeeCode,
           name(p.employee),
+          Number(p.holidaysTaken),
           Number(p.payableDays),
           Number(p.grossSalary),
           Number(p.absenceDeduction),
