@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db/prisma";
+import { todayIST, toUtcDate } from "@/lib/api";
 import type {
   EmployeeInput,
   UpdateEmployeeInput,
@@ -25,21 +26,39 @@ export async function getEmployees(search?: string) {
 }
 
 export async function createEmployee(data: EmployeeInput) {
-  return prisma.employee.create({
+  const employee = await prisma.employee.create({
     data: {
       ...data,
-      email: data.email || null,
-      phone: data.phone || null,
-      shiftId: data.shiftId || null,
+      email: data.email === "" ? null : data.email,
+      phone: data.phone === "" ? null : data.phone,
+      shiftId: data.shiftId === "" ? null : data.shiftId,
+    },
+    include: { department: { select: { name: true } } },
+  });
+
+  await prisma.employmentHistory.create({
+    data: {
+      employeeId: employee.id,
+      effectiveDate: employee.dateOfJoining,
+      department: employee.department.name,
+      designation: employee.designation,
+      note: "Joined",
     },
   });
+
+  return employee;
 }
 
 export async function updateEmployee(
   id: string,
   data: UpdateEmployeeInput
 ) {
-  return prisma.employee.update({
+  const before = await prisma.employee.findUnique({
+    where: { id },
+    include: { department: { select: { name: true } } },
+  });
+
+  const employee = await prisma.employee.update({
     where: { id },
     data: {
       ...data,
@@ -47,7 +66,35 @@ export async function updateEmployee(
       phone: data.phone === "" ? null : data.phone,
       shiftId: data.shiftId === "" ? null : data.shiftId,
     },
+    include: {
+      department: { select: { name: true } },
+      reportingManager: { select: { firstName: true, lastName: true } },
+    },
   });
+
+  if (
+    before &&
+    (before.departmentId !== employee.departmentId ||
+      before.designation !== employee.designation)
+  ) {
+    await prisma.employmentHistory.create({
+      data: {
+        employeeId: id,
+        effectiveDate: toUtcDate(todayIST()),
+        department: employee.department.name,
+        designation: employee.designation,
+        reportingManager: employee.reportingManager
+          ? `${employee.reportingManager.firstName} ${employee.reportingManager.lastName}`.trim()
+          : null,
+        note:
+          before.departmentId !== employee.departmentId
+            ? "Department changed"
+            : "Designation changed",
+      },
+    });
+  }
+
+  return employee;
 }
 
 export async function deactivateEmployee(id: string) {

@@ -21,7 +21,7 @@ export async function PUT(request: NextRequest) {
 
   try {
     const data = salarySchema.parse(await request.json());
-    const salary = await setSalary(data.employeeId, data.monthlySalary);
+    const salary = await setSalary(data.employeeId, data.monthlySalary, data.effectiveFrom, data.note);
 
     await logAudit({
       user,

@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { Suspense } from "react";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/db/prisma";
+import { pendingReturnCount } from "@/features/assets/asset.service";
 import { currentMonth, todayIST, toUtcDate } from "@/lib/api";
 
 async function DashboardContent() {
@@ -19,6 +20,8 @@ async function DashboardContent() {
     bedsOccupied,
     payrollDraft,
     payrollFinal,
+    assetsPending,
+    exitsOpen,
     recent,
   ] = await Promise.all([
     prisma.employee.count({ where: { status: "ACTIVE" } }),
@@ -29,6 +32,8 @@ async function DashboardContent() {
     prisma.bedAllocation.count({ where: { endDate: null } }),
     prisma.payroll.count({ where: { month, status: "DRAFT" } }),
     prisma.payroll.count({ where: { month, status: { in: ["FINALIZED", "PAID"] } } }),
+    pendingReturnCount(),
+    prisma.offboarding.count({ where: { status: "IN_PROGRESS" } }),
     session?.user?.role === "ADMIN"
       ? prisma.auditLog.findMany({ orderBy: { createdAt: "desc" }, take: 6 })
       : Promise.resolve([]),
@@ -42,6 +47,8 @@ async function DashboardContent() {
     { label: "Beds Occupied", value: `${bedsOccupied} / ${bedsTotal}` },
     { label: `Payroll ${month} (draft)`, value: payrollDraft },
     { label: `Payroll ${month} (finalized/paid)`, value: payrollFinal },
+    { label: "Assets Pending Return", value: assetsPending },
+    { label: "Exits In Progress", value: exitsOpen },
   ];
 
   return (

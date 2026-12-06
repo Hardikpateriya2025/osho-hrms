@@ -29,6 +29,17 @@ enum LeaveStatus {
   REJECTED
 }
 
+enum OnboardingStatus {
+  INVITED
+  SIGNED
+  COMPLETED
+}
+
+enum OffboardingStatus {
+  IN_PROGRESS
+  SETTLED
+}
+
 enum PayrollStatus {
   DRAFT
   FINALIZED
@@ -81,6 +92,26 @@ model Employee {
   dateOfLeaving DateTime?      @db.Date
   status        EmployeeStatus @default(ACTIVE)
 
+  address                  String?
+  location                 String?
+  emergencyContactName     String?
+  emergencyContactPhone    String?
+  emergencyContactRelation String?
+  bankName                 String?
+  bankAccountHolder        String?
+  bankAccountNumber        String?
+  bankIfsc                 String?
+  reportingManagerId       String?
+
+  reportingManager  Employee?  @relation("Reporting", fields: [reportingManagerId], references: [id])
+  directReports     Employee[] @relation("Reporting")
+  employmentHistory EmploymentHistory[]
+  salaryHistory     SalaryHistory[]
+  documents         EmployeeDocument[]
+  assetAssignments  AssetAssignment[]
+  onboarding        Onboarding?
+  offboarding       Offboarding?
+
   departmentId String
   shiftId      String?
 
@@ -99,6 +130,7 @@ model Employee {
   @@index([departmentId])
   @@index([shiftId])
   @@index([status])
+  @@index([reportingManagerId])
 }
 
 model Attendance {
@@ -264,4 +296,128 @@ model ScheduleColumn {
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model EmploymentHistory {
+  id               String   @id @default(cuid())
+  employeeId       String
+  effectiveDate    DateTime @db.Date
+  department       String
+  designation      String
+  reportingManager String?
+  note             String?
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@index([employeeId])
+}
+
+model SalaryHistory {
+  id            String   @id @default(cuid())
+  employeeId    String
+  monthlySalary Decimal  @db.Decimal(12, 2)
+  effectiveFrom DateTime @db.Date
+  note          String?
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@index([employeeId, effectiveFrom])
+}
+
+model EmployeeDocument {
+  id         String @id @default(cuid())
+  employeeId String
+  category   String
+  title      String
+  fileName   String
+  mimeType   String
+  size       Int
+  data       Bytes
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@index([employeeId])
+}
+
+model Onboarding {
+  id                String           @id @default(cuid())
+  token             String           @unique
+  employeeId        String           @unique
+  offerLetterTitle  String
+  offerLetterText   String
+  status            OnboardingStatus @default(INVITED)
+  expiresAt         DateTime
+  submittedAt       DateTime?
+  signedName        String?
+  signedAt          DateTime?
+  signedIp          String?
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Offboarding {
+  id               String            @id @default(cuid())
+  employeeId       String            @unique
+  resignationDate  DateTime?         @db.Date
+  lastWorkingDay   DateTime          @db.Date
+  noticePeriodDays Int               @default(30)
+  noticeServedDays Int               @default(0)
+  reason           String?
+  unusedLeaveDays  Decimal           @default(0) @db.Decimal(5, 1)
+  otherAdditions   Decimal           @default(0) @db.Decimal(12, 2)
+  otherDeductions  Decimal           @default(0) @db.Decimal(12, 2)
+  remarks          String?
+  status           OffboardingStatus @default(IN_PROGRESS)
+  settledAt        DateTime?
+  pendingSalary    Decimal           @default(0) @db.Decimal(12, 2)
+  leaveEncashment  Decimal           @default(0) @db.Decimal(12, 2)
+  noticeRecovery   Decimal           @default(0) @db.Decimal(12, 2)
+  netSettlement    Decimal           @default(0) @db.Decimal(12, 2)
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Asset {
+  id         String  @id @default(cuid())
+  assetType  String
+  name       String
+  identifier String?
+  isActive   Boolean @default(true)
+
+  assignments AssetAssignment[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([assetType, identifier])
+}
+
+model AssetAssignment {
+  id         String    @id @default(cuid())
+  assetId    String
+  employeeId String
+  assignedOn DateTime  @db.Date
+  returnedOn DateTime? @db.Date
+  notes      String?
+
+  asset    Asset    @relation(fields: [assetId], references: [id])
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([assetId])
+  @@index([employeeId])
 }

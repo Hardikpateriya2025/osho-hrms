@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 
 type Department = { id: string; name: string };
@@ -50,7 +51,6 @@ const inputClass =
 export default function EmployeesPage() {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
-  const [shifts, setShifts] = useState<Shift[]>([]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [showForm, setShowForm] = useState(false);
@@ -91,7 +91,6 @@ export default function EmployeesPage() {
     };
 
     setDepartments(data.departments);
-    setShifts(data.shifts);
   }, []);
 
   useEffect(() => {
@@ -258,7 +257,7 @@ export default function EmployeesPage() {
             <table className="w-full text-left text-sm">
               <thead className="border-b bg-slate-50 text-slate-500">
                 <tr>
-                  {["Employee", "Code", "Department", "Designation", "Shift", "Status", "Actions"].map((heading) => (
+                  {["Employee", "Code", "Department", "Designation", "Status", "Actions"].map((heading) => (
                     <th key={heading} className="whitespace-nowrap px-4 py-3">{heading}</th>
                   ))}
                 </tr>
@@ -278,7 +277,6 @@ export default function EmployeesPage() {
                       <td className="px-4 py-4">{employee.employeeCode}</td>
                       <td className="px-4 py-4">{employee.department.name}</td>
                       <td className="px-4 py-4">{employee.designation}</td>
-                      <td className="px-4 py-4">{employee.shift?.name || "Unassigned"}</td>
                       <td className="px-4 py-4">
                         <span className={`rounded-full px-3 py-1 text-xs ${employee.status === "ACTIVE" ? "bg-green-100 text-green-700" : "bg-slate-100 text-slate-600"}`}>
                           {employee.status}
@@ -286,7 +284,7 @@ export default function EmployeesPage() {
                       </td>
                       <td className="px-4 py-4">
                         <div className="flex items-center gap-3 whitespace-nowrap">
-                          <button onClick={() => setViewEmployee(employee)} className="text-slate-700 hover:underline">View</button>
+                          <Link href={`/employees/${employee.id}`} className="text-slate-700 hover:underline">View</Link>
                           <button onClick={() => void startEdit(employee)} className="text-blue-600 hover:underline">Edit</button>
                           {employee.status === "ACTIVE" ? (
                             <button onClick={() => void changeStatus(employee, "deactivate")} className="text-red-600 hover:underline">Deactivate</button>
@@ -337,13 +335,6 @@ export default function EmployeesPage() {
                       {departments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                     </select>
                   </label>
-                  <label className="block sm:col-span-2">
-                    <span className="mb-1.5 block text-sm font-medium text-slate-700">Shift</span>
-                    <select name="shiftId" value={form.shiftId} onChange={updateField} className={inputClass}>
-                      <option value="">No shift assigned</option>
-                      {shifts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-                    </select>
-                  </label>
                 </div>
                 {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
                 <div className="mt-6 flex justify-end gap-3">
@@ -372,7 +363,6 @@ export default function EmployeesPage() {
                   ["Phone", viewEmployee.phone || "—"],
                   ["Designation", viewEmployee.designation],
                   ["Department", viewEmployee.department.name],
-                  ["Shift", viewEmployee.shift?.name || "Unassigned"],
                   ["Joining Date", new Date(viewEmployee.dateOfJoining).toLocaleDateString()],
                   ["Status", viewEmployee.status],
                   ["Leaving Date", viewEmployee.dateOfLeaving ? new Date(viewEmployee.dateOfLeaving).toLocaleDateString() : "—"],

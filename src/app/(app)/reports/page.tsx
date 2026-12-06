@@ -6,6 +6,8 @@ type Report = {
   title: string;
   columns: string[];
   rows: (string | number)[][];
+  chart?: { label: string; value: number }[];
+  chartTitle?: string;
 };
 
 const reportOptions = [
@@ -15,6 +17,11 @@ const reportOptions = [
   { value: "payroll", label: "Payroll Summary", monthly: true },
   { value: "accommodation", label: "Accommodation Occupancy", monthly: false },
   { value: "schedule", label: "Employee Schedule", monthly: false },
+  { value: "payroll-cost", label: "Payroll Cost (Department / Location)", monthly: true },
+  { value: "attendance-analysis", label: "Attendance Analysis (Late / Overtime)", monthly: true },
+  { value: "attendance-trend", label: "Attendance Trend (6 months)", monthly: true },
+  { value: "leave-utilisation", label: "Leave Utilisation by Department", monthly: true },
+  { value: "headcount-analytics", label: "Headcount Analytics", monthly: true },
 ];
 
 const inputClass =
@@ -100,6 +107,26 @@ export default function ReportsPage() {
 
         {error && (
           <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>
+        )}
+
+        {report?.chart && report.chart.length > 0 && (
+          <section className="rounded-xl border border-slate-200 bg-white p-5">
+            <h2 className="mb-4 text-sm font-semibold text-slate-900">{report.chartTitle}</h2>
+            <div className="space-y-2">
+              {(() => {
+                const max = Math.max(...report.chart.map((c) => c.value), 1);
+                return report.chart.map((c) => (
+                  <div key={c.label} className="flex items-center gap-3 text-sm">
+                    <span className="w-40 shrink-0 truncate text-slate-600">{c.label}</span>
+                    <div className="h-4 flex-1 rounded bg-slate-100">
+                      <div className="h-4 rounded bg-blue-600" style={{ width: `${(c.value / max) * 100}%` }} />
+                    </div>
+                    <span className="w-20 text-right font-medium text-slate-800">{c.value.toLocaleString("en-IN")}</span>
+                  </div>
+                ));
+              })()}
+            </div>
+          </section>
         )}
 
         <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
