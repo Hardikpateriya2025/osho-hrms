@@ -14,6 +14,7 @@ const reportOptions = [
   { value: "leaves", label: "Leave Report", monthly: true },
   { value: "payroll", label: "Payroll Summary", monthly: true },
   { value: "accommodation", label: "Accommodation Occupancy", monthly: false },
+  { value: "schedule", label: "Employee Schedule", monthly: false },
 ];
 
 const inputClass =

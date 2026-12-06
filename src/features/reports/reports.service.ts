@@ -1,5 +1,10 @@
 import { prisma } from "@/lib/db/prisma";
 import { monthRange } from "@/lib/api";
+import {
+  computeHours,
+  formatTime12,
+  lunchLabel,
+} from "@/features/schedule/schedule.calc";
 
 export const reportTypes = [
   "headcount",
@@ -7,6 +12,7 @@ export const reportTypes = [
   "leaves",
   "payroll",
   "accommodation",
+  "schedule",
 ] as const;
 
 export type ReportType = (typeof reportTypes)[number];
@@ -141,6 +147,61 @@ export async function buildReport(type: ReportType, month: string): Promise<Repo
           Number(p.netSalary),
           p.status,
         ]),
+      };
+    }
+
+    case "schedule": {
+      const [columns, employees] = await Promise.all([
+        prisma.scheduleColumn.findMany({
+          where: { isActive: true },
+          orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+        }),
+        prisma.employee.findMany({
+          where: { status: "ACTIVE" },
+          orderBy: { employeeCode: "asc" },
+          select: {
+            firstName: true,
+            lastName: true,
+            department: { select: { name: true } },
+            salary: { select: { monthlySalary: true } },
+            schedule: true,
+          },
+        }),
+      ]);
+      return {
+        title: "Employee Schedule",
+        columns: [
+          "S No.",
+          "Name",
+          "Department",
+          "Salary",
+          "In Timing",
+          "Out Timing",
+          "Lunch Timing",
+          "Lunch (Hours)",
+          "Total Hours (In to Out)",
+          "Final Working Hours (Lunch cut)",
+          ...columns.map((c) => c.name),
+        ],
+        rows: employees.map((e, i) => {
+          const sch = e.schedule;
+          const lunch = sch?.lunchMinutes ?? 0;
+          const hours = computeHours(sch?.inTime, sch?.outTime, lunch);
+          const extra = (sch?.extra ?? {}) as Record<string, string>;
+          return [
+            i + 1,
+            name(e),
+            e.department.name,
+            e.salary ? Number(e.salary.monthlySalary) : "",
+            formatTime12(sch?.inTime),
+            formatTime12(sch?.outTime),
+            lunchLabel(lunch),
+            lunch / 60,
+            hours.total === null ? "Timing not given" : hours.total,
+            hours.final === null ? "Timing not given" : hours.final,
+            ...columns.map((c) => extra[c.id] ?? ""),
+          ];
+        }),
       };
     }
 

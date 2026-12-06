@@ -9,7 +9,7 @@ const navigation = [
   { label: "Departments", href: "/departments" },
   { label: "Attendance", href: "/attendance" },
   { label: "Leave Management", href: "/leaves" },
-  { label: "Shifts", href: "/shifts" },
+  { label: "Schedule", href: "/schedule" },
   { label: "Payroll", href: "/payroll" },
   { label: "Accommodation", href: "/accommodation" },
   { label: "Reports", href: "/reports" },

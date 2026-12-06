@@ -89,6 +89,7 @@ model Employee {
   attendance    Attendance[]
   leaveRequests LeaveRequest[]
   salary        SalaryStructure?
+  schedule      EmployeeSchedule?
   payrolls      Payroll[]
   bedAllocations BedAllocation[]
 
@@ -239,4 +240,28 @@ model AuditLog {
 
   @@index([createdAt])
   @@index([entity])
+}
+
+model EmployeeSchedule {
+  id           String  @id @default(cuid())
+  employeeId   String  @unique
+  inTime       String? @db.VarChar(5)
+  outTime      String? @db.VarChar(5)
+  lunchMinutes Int     @default(0)
+  extra        Json    @default("{}")
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model ScheduleColumn {
+  id        String  @id @default(cuid())
+  name      String  @unique
+  sortOrder Int     @default(0)
+  isActive  Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
