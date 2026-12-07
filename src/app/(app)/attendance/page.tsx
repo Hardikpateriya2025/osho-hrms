@@ -1,434 +1,179 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useEffect, useState } from "react";
 
-type AttendanceStatus = "PRESENT" | "ABSENT" | "HALF_DAY";
-
-type Employee = {
+type Status = "PRESENT" | "ABSENT" | "HALF_DAY";
+type Row = {
   id: string;
   employeeCode: string;
-  firstName: string;
-  lastName: string;
-  department: { name: string };
-  attendance: {
-    id: string;
-    status: AttendanceStatus;
-    checkIn: string | null;
-    checkOut: string | null;
-    remarks: string | null;
-  }[];
+  name: string;
+  department: string;
+  joined: string;
+  left: string | null;
+  days: Record<string, Status>;
 };
+type Register = { month: string; daysInMonth: number; today: string; employees: Row[] };
 
-type AttendanceForm = {
-  status: AttendanceStatus;
-  checkIn: string;
-  checkOut: string;
-  remarks: string;
+const ORDER: (Status | null)[] = [null, "PRESENT", "ABSENT", "HALF_DAY"];
+const LABEL: Record<Status, string> = { PRESENT: "P", ABSENT: "A", HALF_DAY: "H" };
+const STYLE: Record<Status, string> = {
+  PRESENT: "bg-emerald-100 text-emerald-800",
+  ABSENT: "bg-red-100 text-red-700 font-bold",
+  HALF_DAY: "bg-amber-100 text-amber-800",
 };
+const istMonth = () => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 7);
 
-function getToday(): string {
-  const now = new Date();
-  const offset = now.getTimezoneOffset();
-  return new Date(now.getTime() - offset * 60_000)
-    .toISOString()
-    .slice(0, 10);
-}
-
-function getTime(value: string | null): string {
-  if (!value) return "";
-  const date = new Date(value);
-  return `${String(date.getHours()).padStart(2, "0")}:${String(
-    date.getMinutes()
-  ).padStart(2, "0")}`;
-}
-
-function toISOString(date: string, time: string): string | null {
-  if (!time) return null;
-  return new Date(`${date}T${time}:00`).toISOString();
-}
-
-const emptyForm: AttendanceForm = {
-  status: "PRESENT",
-  checkIn: "",
-  checkOut: "",
-  remarks: "",
-};
-
-const inputClass =
-  "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500";
-
-export default function AttendancePage() {
-  const [date, setDate] = useState("");
-  const [employees, setEmployees] = useState<Employee[]>([]);
-  const [forms, setForms] = useState<Record<string, AttendanceForm>>({});
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
+export default function AttendanceRegisterPage() {
+  const [month, setMonth] = useState(istMonth);
+  const [data, setData] = useState<Register | null>(null);
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-
-  const loadAttendance = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    setSuccess("");
-
-    try {
-      const response = await fetch(
-        `/api/attendance?date=${encodeURIComponent(date)}`
-      );
-
-      if (!response.ok) {
-        throw new Error("Failed to load attendance.");
-      }
-
-      const data: Employee[] = await response.json();
-      setEmployees(data);
-
-      const nextForms: Record<string, AttendanceForm> = {};
-
-      for (const employee of data) {
-        const record = employee.attendance[0];
-
-        nextForms[employee.id] = record
-          ? {
-              status: record.status,
-              checkIn: getTime(record.checkIn),
-              checkOut: getTime(record.checkOut),
-              remarks: record.remarks ?? "",
-            }
-          : { ...emptyForm };
-      }
-
-      setForms(nextForms);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Something went wrong."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [date]);
+  const [tick, setTick] = useState(0);
+  const [bulkDate, setBulkDate] = useState(() => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10));
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
-    if (!date) {
-      setDate(getToday());
-    }
-  }, [date]);
+    let cancelled = false;
+    fetch(`/api/attendance/register?month=${month}`)
+      .then(async (r) => {
+        const body = await r.json();
+        if (!r.ok) throw new Error(body.error || "Unable to load register.");
+        if (!cancelled) setData(body);
+      })
+      .catch((e) => !cancelled && setError(e instanceof Error ? e.message : "Something went wrong."));
+    return () => {
+      cancelled = true;
+    };
+  }, [month, tick]);
 
-  useEffect(() => {
-    if (date) {
-      void loadAttendance();
-    }
-  }, [date, loadAttendance]);
-
-  function updateForm(
-    employeeId: string,
-    field: keyof AttendanceForm,
-    value: string
-  ) {
-    setForms((current) => ({
-      ...current,
-      [employeeId]: {
-        ...current[employeeId],
-        [field]: value,
-      },
-    }));
+  async function post(url: string, body: unknown) {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const json = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(json.error || "Request failed.");
+    return json;
   }
 
-  async function saveAttendance(employeeId: string) {
-    const form = forms[employeeId];
-    if (!form) return;
-
-    setSaving(employeeId);
+  async function toggle(row: Row, date: string) {
+    if (!data) return;
+    const current = row.days[date] ?? null;
+    const next = ORDER[(ORDER.indexOf(current) + 1) % ORDER.length];
     setError("");
-    setSuccess("");
-
-    try {
-      const response = await fetch("/api/attendance", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          employeeId,
-          date,
-          status: form.status,
-          checkIn: toISOString(date, form.checkIn),
-          checkOut: toISOString(date, form.checkOut),
-          remarks: form.remarks.trim() || null,
-        }),
-      });
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || "Failed to save attendance.");
-      }
-
-      setSuccess("Attendance saved successfully.");
-
-      await loadAttendance();
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Something went wrong."
+    setNotice("");
+    // Update the screen straight away; undo if saving fails.
+    const apply = (value: Status | null) =>
+      setData((d) =>
+        d && {
+          ...d,
+          employees: d.employees.map((e) => {
+            if (e.id !== row.id) return e;
+            const days = { ...e.days };
+            if (value) days[date] = value;
+            else delete days[date];
+            return { ...e, days };
+          }),
+        }
       );
-    } finally {
-      setSaving(null);
+    apply(next);
+    try {
+      await post("/api/attendance/register", { employeeId: row.id, date, status: next });
+    } catch (e) {
+      apply(current);
+      setError(e instanceof Error ? e.message : "Could not save.");
     }
   }
 
-  const filteredEmployees = employees.filter((employee) => {
-    const query = search.toLowerCase();
+  async function markAll() {
+    setError("");
+    setNotice("");
+    try {
+      const res = await post("/api/attendance/register/bulk", { date: bulkDate });
+      setNotice(`${res.marked} employee(s) marked present on ${bulkDate}. Now click A for the absentees.`);
+      setTick((t) => t + 1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not mark.");
+    }
+  }
 
-    return (
-      employee.employeeCode.toLowerCase().includes(query) ||
-      `${employee.firstName} ${employee.lastName}`
-        .toLowerCase()
-        .includes(query) ||
-      employee.department.name.toLowerCase().includes(query)
-    );
-  });
-
-  const recordedCount = employees.filter(
-    (employee) => employee.attendance.length > 0
-  ).length;
-
-  const presentCount = employees.filter(
-    (employee) => employee.attendance[0]?.status === "PRESENT"
-  ).length;
-
-  const absentCount = employees.filter(
-    (employee) => employee.attendance[0]?.status === "ABSENT"
-  ).length;
-
-  const halfDayCount = employees.filter(
-    (employee) => employee.attendance[0]?.status === "HALF_DAY"
-  ).length;
+  const days = data ? Array.from({ length: data.daysInMonth }, (_, i) => `${month}-${String(i + 1).padStart(2, "0")}`) : [];
+  const count = (row: Row, s: Status) => Object.values(row.days).filter((v) => v === s).length;
 
   return (
-    <main className="min-h-screen bg-slate-50 p-6 text-slate-900 md:p-8">
-      <div className="mx-auto max-w-7xl space-y-6">
-        <header>
-          <h1 className="text-2xl font-bold">Attendance Management</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Manage daily employee attendance records.
-          </p>
+    <main className="min-h-screen bg-slate-50 p-6 md:p-8">
+      <div className="mx-auto max-w-full space-y-5">
+        <header className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-bold text-slate-900">Attendance Register</h1>
+            <p className="mt-1 text-sm text-slate-500">Click a box to mark: blank → P (present) → A (absent) → H (half day) → blank. Saved instantly.</p>
+          </div>
+          <Link href="/attendance/daily" className="text-sm text-blue-700 hover:underline">Detailed daily entry (with in/out times) →</Link>
         </header>
 
-        <section className="grid grid-cols-2 gap-4 md:grid-cols-4">
-          {[
-            { label: "Total Employees", value: employees.length },
-            { label: "Recorded", value: recordedCount },
-            { label: "Present", value: presentCount },
-            { label: "Absent", value: absentCount },
-          ].map((item) => (
-            <div
-              key={item.label}
-              className="rounded-xl border border-slate-200 bg-white p-5"
-            >
-              <p className="text-sm text-slate-500">{item.label}</p>
-              <p className="mt-2 text-2xl font-bold">{item.value}</p>
-            </div>
-          ))}
+        <section className="flex flex-wrap items-end gap-4 rounded-xl border border-slate-200 bg-white p-4 text-sm">
+          <label className="font-medium text-slate-700">Month
+            <input type="month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} className="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900" />
+          </label>
+          <label className="font-medium text-slate-700">Quick start for a day
+            <input type="date" value={bulkDate} onChange={(e) => setBulkDate(e.target.value)} className="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900" />
+          </label>
+          <button onClick={markAll} className="rounded-lg bg-slate-900 px-4 py-2 font-medium text-white hover:bg-slate-700">Mark everyone unmarked as Present</button>
+          <span className="text-xs text-slate-500">Legend: <b className="text-emerald-700">P</b> present · <b className="text-red-700">A</b> absent · <b className="text-amber-700">H</b> half day</span>
         </section>
 
-        <section className="rounded-xl border border-slate-200 bg-white p-5">
-          <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-            <div>
-              <label
-                htmlFor="attendance-date"
-                className="mb-2 block text-sm font-medium"
-              >
-                Attendance Date
-              </label>
-              <input
-                id="attendance-date"
-                type="date"
-                value={date}
-                onChange={(event) => setDate(event.target.value)}
-                className={inputClass}
-              />
-            </div>
+        {error && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
+        {notice && <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{notice}</div>}
 
-            <div>
-              <label
-                htmlFor="employee-search"
-                className="mb-2 block text-sm font-medium"
-              >
-                Search Employees
-              </label>
-              <input
-                id="employee-search"
-                type="search"
-                placeholder="Name, code or department..."
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                className={inputClass}
-              />
-            </div>
-
-            <button
-              type="button"
-              onClick={() => void loadAttendance()}
-              disabled={loading}
-              className="rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-slate-700 disabled:opacity-50"
-            >
-              Refresh
-            </button>
-          </div>
-
-          {error && (
-            <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
-              {error}
-            </p>
-          )}
-
-          {success && (
-            <p className="mt-4 rounded-lg bg-green-50 p-3 text-sm text-green-700">
-              {success}
-            </p>
-          )}
-
-          {loading ? (
-            <p className="py-12 text-center text-sm text-slate-500">
-              Loading attendance...
-            </p>
-          ) : employees.length === 0 ? (
-            <p className="py-12 text-center text-sm text-slate-500">
-              No active employees found for this date.
-            </p>
+        <section className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+          {!data ? (
+            <p className="p-6 text-sm text-slate-500">Loading register...</p>
+          ) : data.employees.length === 0 ? (
+            <p className="p-6 text-sm text-slate-500">No employees for this month.</p>
           ) : (
-            <div className="mt-6 overflow-x-auto">
-              <table className="w-full min-w-[1000px] text-left text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 text-slate-500">
-                    <th className="px-3 py-4 font-medium">Employee</th>
-                    <th className="px-3 py-4 font-medium">Department</th>
-                    <th className="px-3 py-4 font-medium">Status</th>
-                    <th className="px-3 py-4 font-medium">Check In</th>
-                    <th className="px-3 py-4 font-medium">Check Out</th>
-                    <th className="px-3 py-4 font-medium">Remarks</th>
-                    <th className="px-3 py-4 font-medium">Action</th>
-                  </tr>
-                </thead>
-
-                <tbody>
-                  {filteredEmployees.map((employee) => {
-                    const form = forms[employee.id];
-                    if (!form) return null;
-
-                    return (
-                      <tr
-                        key={employee.id}
-                        className="border-b border-slate-100"
-                      >
-                        <td className="px-3 py-4">
-                          <p className="font-medium">
-                            {employee.firstName} {employee.lastName}
-                          </p>
-                          <p className="text-xs text-slate-500">
-                            {employee.employeeCode}
-                          </p>
-                        </td>
-
-                        <td className="px-3 py-4">
-                          {employee.department.name}
-                        </td>
-
-                        <td className="px-3 py-4">
-                          <select
-                            value={form.status}
-                            onChange={(event) =>
-                              updateForm(
-                                employee.id,
-                                "status",
-                                event.target.value
-                              )
-                            }
-                            className={inputClass}
-                          >
-                            <option value="PRESENT">Present</option>
-                            <option value="ABSENT">Absent</option>
-                            <option value="HALF_DAY">Half Day</option>
-                          </select>
-                        </td>
-
-                        <td className="px-3 py-4">
-                          <input
-                            type="time"
-                            value={form.checkIn}
-                            onChange={(event) =>
-                              updateForm(
-                                employee.id,
-                                "checkIn",
-                                event.target.value
-                              )
-                            }
-                            className={inputClass}
-                          />
-                        </td>
-
-                        <td className="px-3 py-4">
-                          <input
-                            type="time"
-                            value={form.checkOut}
-                            onChange={(event) =>
-                              updateForm(
-                                employee.id,
-                                "checkOut",
-                                event.target.value
-                              )
-                            }
-                            className={inputClass}
-                          />
-                        </td>
-
-                        <td className="px-3 py-4">
-                          <input
-                            type="text"
-                            maxLength={500}
-                            placeholder="Optional remarks"
-                            value={form.remarks}
-                            onChange={(event) =>
-                              updateForm(
-                                employee.id,
-                                "remarks",
-                                event.target.value
-                              )
-                            }
-                            className={inputClass}
-                          />
-                        </td>
-
-                        <td className="px-3 py-4">
+            <table className="border-collapse text-center text-xs">
+              <thead>
+                <tr className="bg-slate-50 text-slate-600">
+                  <th className="sticky left-0 z-10 min-w-48 bg-slate-50 px-3 py-2 text-left">Name</th>
+                  {days.map((d) => {
+                    const sunday = new Date(`${d}T00:00:00Z`).getUTCDay() === 0;
+                    return <th key={d} className={`w-8 min-w-8 px-0.5 py-2 ${sunday ? "text-red-500" : ""}`}>{Number(d.slice(8))}</th>;
+                  })}
+                  <th className="px-2 text-emerald-700">P</th>
+                  <th className="px-2 text-red-700">A</th>
+                  <th className="px-2 text-amber-700">H</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.employees.map((row) => (
+                  <tr key={row.id} className="border-t border-slate-100">
+                    <td className="sticky left-0 z-10 bg-white px-3 py-1.5 text-left text-slate-800">
+                      <div className="font-medium">{row.name}</div>
+                      <div className="text-[10px] text-slate-400">{row.employeeCode} · {row.department}</div>
+                    </td>
+                    {days.map((d) => {
+                      const status = row.days[d];
+                      const outside = d < row.joined || (row.left !== null && d > row.left);
+                      const future = d > data.today;
+                      return (
+                        <td key={d} className="p-0.5">
                           <button
-                            type="button"
-                            onClick={() =>
-                              void saveAttendance(employee.id)
-                            }
-                            disabled={saving !== null}
-                            className="rounded-lg bg-blue-600 px-4 py-2 font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+                            disabled={outside || future}
+                            onClick={() => toggle(row, d)}
+                            title={`${row.name} · ${d}`}
+                            className={`h-7 w-7 rounded ${status ? STYLE[status] : "bg-slate-50 text-slate-300 hover:bg-slate-200"} ${outside || future ? "cursor-not-allowed opacity-30" : ""}`}
                           >
-                            {saving === employee.id ? "Saving..." : "Save"}
+                            {status ? LABEL[status] : outside ? "–" : ""}
                           </button>
                         </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-
-              {filteredEmployees.length === 0 && (
-                <p className="py-10 text-center text-sm text-slate-500">
-                  No employees match your search.
-                </p>
-              )}
-            </div>
+                      );
+                    })}
+                    <td className="px-2 font-semibold text-emerald-700">{count(row, "PRESENT")}</td>
+                    <td className="px-2 font-semibold text-red-700">{count(row, "ABSENT")}</td>
+                    <td className="px-2 font-semibold text-amber-700">{count(row, "HALF_DAY")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           )}
         </section>
-
-        <p className="text-xs text-slate-500">
-          Half-day records: {halfDayCount}. Attendance records are saved
-          individually for the selected date.
-        </p>
       </div>
     </main>
   );
