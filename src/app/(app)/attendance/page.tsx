@@ -11,7 +11,9 @@ type Row = {
   department: string;
   joined: string;
   left: string | null;
+  scheduledIn: string | null;
   days: Record<string, Status>;
+  arrivals: Record<string, { time: string; late: number | null }>;
 };
 type Register = { month: string; daysInMonth: number; today: string; employees: Row[] };
 
@@ -31,6 +33,7 @@ export default function AttendanceRegisterPage() {
   const [tick, setTick] = useState(0);
   const [bulkDate, setBulkDate] = useState(() => new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10));
   const [notice, setNotice] = useState("");
+  const [arrival, setArrival] = useState({ employeeId: "", time: "" });
 
   useEffect(() => {
     let cancelled = false;
@@ -94,6 +97,37 @@ export default function AttendanceRegisterPage() {
     }
   }
 
+  async function saveArrival(e: React.FormEvent, clear = false) {
+    e.preventDefault();
+    setError("");
+    setNotice("");
+    try {
+      const res = await post("/api/attendance/register/arrival", {
+        employeeId: arrival.employeeId,
+        date: bulkDate,
+        time: clear ? null : arrival.time,
+      });
+      const who = data?.employees.find((x) => x.id === arrival.employeeId)?.name ?? "Employee";
+      setNotice(
+        clear
+          ? `Arrival time cleared for ${who}.`
+          : res.late
+            ? `${who} arrived at ${res.time} - ${res.late} minutes late.`
+            : `${who} arrived at ${res.time} - on time.`
+      );
+      setArrival({ ...arrival, time: "" });
+      setTick((t) => t + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save.");
+    }
+  }
+
+  const lateToday = (data?.employees ?? [])
+    .map((row) => ({ row, a: row.arrivals[bulkDate] }))
+    .filter((x) => x.a && x.a.late && x.a.late > 0)
+    .sort((x, y) => (y.a.late ?? 0) - (x.a.late ?? 0));
+  const lateCount = (row: Row) => Object.values(row.arrivals).filter((a) => a.late && a.late > 0).length;
+
   const days = data ? Array.from({ length: data.daysInMonth }, (_, i) => `${month}-${String(i + 1).padStart(2, "0")}`) : [];
   const count = (row: Row, s: Status) => Object.values(row.days).filter((v) => v === s).length;
 
@@ -116,7 +150,37 @@ export default function AttendanceRegisterPage() {
             <input type="date" value={bulkDate} onChange={(e) => setBulkDate(e.target.value)} className="mt-1 block rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900" />
           </label>
           <button onClick={markAll} className="rounded-lg bg-slate-900 px-4 py-2 font-medium text-white hover:bg-slate-700">Mark everyone unmarked as Present</button>
-          <span className="text-xs text-slate-500">Legend: <b className="text-emerald-700">P</b> present · <b className="text-red-700">A</b> absent · <b className="text-amber-700">H</b> half day</span>
+          <span className="text-xs text-slate-500">Legend: <b className="text-emerald-700">P</b> present · <b className="text-red-700">A</b> absent · <b className="text-amber-700">H</b> half day · <b className="text-orange-600">orange box + number</b> = minutes late</span>
+        </section>
+
+        <section className="grid gap-4 rounded-xl border border-slate-200 bg-white p-4 text-sm md:grid-cols-2">
+          <form onSubmit={(e) => saveArrival(e)} className="space-y-2">
+            <h2 className="font-semibold text-slate-900">Record arrival time ({bulkDate})</h2>
+            <div className="flex flex-wrap items-end gap-2">
+              <select required value={arrival.employeeId} onChange={(e) => setArrival({ ...arrival, employeeId: e.target.value })} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900">
+                <option value="">Select employee…</option>
+                {data?.employees.map((x) => (
+                  <option key={x.id} value={x.id}>{x.name}{x.scheduledIn ? ` (due ${x.scheduledIn})` : ""}</option>
+                ))}
+              </select>
+              <input required type="time" value={arrival.time} onChange={(e) => setArrival({ ...arrival, time: e.target.value })} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900" />
+              <button className="rounded-lg bg-slate-900 px-4 py-2 font-medium text-white hover:bg-slate-700">Save arrival</button>
+              <button type="button" disabled={!arrival.employeeId} onClick={(e) => saveArrival(e, true)} className="text-slate-500 hover:underline disabled:opacity-40">Clear</button>
+            </div>
+            <p className="text-xs text-slate-500">The date above is the “Quick start for a day” date. Late = more than 10 minutes after the employee&apos;s scheduled In time (Schedule page).</p>
+          </form>
+          <div>
+            <h2 className="font-semibold text-slate-900">Late on {bulkDate}</h2>
+            {lateToday.length === 0 ? (
+              <p className="mt-1 text-slate-500">No late arrivals recorded.</p>
+            ) : (
+              <ul className="mt-1 space-y-1">
+                {lateToday.map(({ row, a }) => (
+                  <li key={row.id} className="text-amber-800"><b>{row.name}</b> - {a.late} min late <span className="text-slate-500">(arrived {a.time}, due {row.scheduledIn})</span></li>
+                ))}
+              </ul>
+            )}
+          </div>
         </section>
 
         {error && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}
@@ -139,6 +203,7 @@ export default function AttendanceRegisterPage() {
                   <th className="px-2 text-emerald-700">P</th>
                   <th className="px-2 text-red-700">A</th>
                   <th className="px-2 text-amber-700">H</th>
+                  <th className="px-2 text-orange-600">Late</th>
                 </tr>
               </thead>
               <tbody>
@@ -152,15 +217,18 @@ export default function AttendanceRegisterPage() {
                       const status = row.days[d];
                       const outside = d < row.joined || (row.left !== null && d > row.left);
                       const future = d > data.today;
+                      const arr = row.arrivals[d];
+                      const late = arr?.late && arr.late > 0 ? arr.late : 0;
                       return (
                         <td key={d} className="p-0.5">
                           <button
                             disabled={outside || future}
                             onClick={() => toggle(row, d)}
-                            title={`${row.name} · ${d}`}
-                            className={`h-7 w-7 rounded ${status ? STYLE[status] : "bg-slate-50 text-slate-300 hover:bg-slate-200"} ${outside || future ? "cursor-not-allowed opacity-30" : ""}`}
+                            title={`${row.name} · ${d}${arr ? ` · arrived ${arr.time}${late ? ` (${late} min late)` : ""}` : ""}`}
+                            className={`relative h-7 w-7 rounded ${late ? "bg-orange-200 text-orange-900 font-semibold ring-1 ring-orange-400" : status ? STYLE[status] : "bg-slate-50 text-slate-300 hover:bg-slate-200"} ${outside || future ? "cursor-not-allowed opacity-30" : ""}`}
                           >
                             {status ? LABEL[status] : outside ? "–" : ""}
+                            {late > 0 && <span className="absolute -top-1 -right-1 rounded bg-orange-600 px-0.5 text-[8px] leading-3 text-white">{late}</span>}
                           </button>
                         </td>
                       );
@@ -168,6 +236,7 @@ export default function AttendanceRegisterPage() {
                     <td className="px-2 font-semibold text-emerald-700">{count(row, "PRESENT")}</td>
                     <td className="px-2 font-semibold text-red-700">{count(row, "ABSENT")}</td>
                     <td className="px-2 font-semibold text-amber-700">{count(row, "HALF_DAY")}</td>
+                    <td className="px-2 font-semibold text-orange-600">{lateCount(row)}</td>
                   </tr>
                 ))}
               </tbody>
